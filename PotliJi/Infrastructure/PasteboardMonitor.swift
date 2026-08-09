@@ -4,25 +4,25 @@ import LinkRouterCore
 
 @MainActor
 final class PasteboardMonitor {
-    private weak var environment: AppEnvironment?
+    private unowned let settingsStore: SettingsStore
+    private unowned let logger: RoutingLogger
     private var timer: Timer?
     private var lastChangeCount = NSPasteboard.general.changeCount
     private var inspectionTask: Task<Void, Never>?
 
-    func configure(environment: AppEnvironment) {
-        self.environment = environment
+    init(settingsStore: SettingsStore, logger: RoutingLogger) {
+        self.settingsStore = settingsStore
+        self.logger = logger
     }
 
     func startIfNeeded() {
-        guard let environment,
-            environment.settingsStore.settings.linkRouter.cleanCopiedLinks
-        else {
+        guard settingsStore.settings.linkRouter.cleanCopiedLinks else {
             stop()
             return
         }
         if #available(macOS 15.4, *), NSPasteboard.general.accessBehavior == .alwaysDeny {
-            environment.settingsStore.settings.linkRouter.cleanCopiedLinks = false
-            environment.routingLogger.log(
+            settingsStore.settings.linkRouter.cleanCopiedLinks = false
+            logger.log(
                 .warning,
                 stage: "Clipboard",
                 "Automatic cleaning stayed off because pasteboard access is denied in System Settings."
@@ -51,9 +51,7 @@ final class PasteboardMonitor {
     }
 
     private func poll() async {
-        guard let environment,
-            environment.settingsStore.settings.linkRouter.cleanCopiedLinks
-        else {
+        guard settingsStore.settings.linkRouter.cleanCopiedLinks else {
             lastChangeCount = NSPasteboard.general.changeCount
             return
         }
@@ -75,15 +73,15 @@ final class PasteboardMonitor {
                 return
             } catch {
                 if pasteboard.accessBehavior == .alwaysDeny {
-                    environment.settingsStore.settings.linkRouter.cleanCopiedLinks = false
+                    settingsStore.settings.linkRouter.cleanCopiedLinks = false
                     stop()
-                    environment.routingLogger.log(
+                    logger.log(
                         .warning,
                         stage: "Clipboard",
                         "Automatic cleaning turned off because pasteboard access was denied."
                     )
                 } else {
-                    environment.routingLogger.log(.warning, stage: "Clipboard", error.localizedDescription)
+                    logger.log(.warning, stage: "Clipboard", error.localizedDescription)
                 }
                 return
             }
@@ -92,7 +90,7 @@ final class PasteboardMonitor {
         }
 
         guard !Task.isCancelled,
-            environment.settingsStore.settings.linkRouter.cleanCopiedLinks,
+            settingsStore.settings.linkRouter.cleanCopiedLinks,
             let value = copiedValue?.trimmingCharacters(in: .whitespacesAndNewlines),
             value.utf8.count <= 16_384,
             let url = URL(string: value),
@@ -100,7 +98,7 @@ final class PasteboardMonitor {
             ["http", "https"].contains(scheme)
         else { return }
 
-        let settings = environment.settingsStore.settings.linkRouter
+        let settings = settingsStore.settings.linkRouter
         let sanitizer = URLSanitizer(
             additionalParameters: Set(settings.additionalTrackingParameters),
             allowedParameters: Set(settings.allowedTrackingParameters),
@@ -109,12 +107,12 @@ final class PasteboardMonitor {
         )
         let sanitized = sanitizer.sanitize(url).url
         guard !Task.isCancelled,
-            environment.settingsStore.settings.linkRouter.cleanCopiedLinks,
+            settingsStore.settings.linkRouter.cleanCopiedLinks,
             sanitized != url
         else { return }
         pasteboard.clearContents()
         pasteboard.setString(sanitized.absoluteString, forType: .string)
         lastChangeCount = pasteboard.changeCount
-        environment.routingLogger.log(stage: "Clipboard", "Removed tracking data from a copied URL.")
+        logger.log(stage: "Clipboard", "Removed tracking data from a copied URL.")
     }
 }

@@ -6,11 +6,7 @@ struct PotliJiApp: App {
 
     var body: some Scene {
         Settings {
-            SettingsRootView()
-                .environmentObject(environment)
-                .environmentObject(environment.settingsStore)
-                .environmentObject(environment.browserCatalog)
-                .environmentObject(environment.historyStore)
+            AppSettingsRootView(registry: environment.moduleRegistry)
         }
         .windowResizability(.contentSize)
     }

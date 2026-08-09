@@ -51,6 +51,7 @@ private enum RulesPresentationMode: String, CaseIterable, Identifiable {
 }
 
 private struct AdvancedRulesSettingsView: View {
+    @EnvironmentObject private var environment: LinkRouterEnvironment
     @EnvironmentObject private var settingsStore: SettingsStore
     @State private var selectedRuleID: UUID?
 
@@ -184,7 +185,7 @@ private struct AdvancedRulesSettingsView: View {
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task {
-            do { try await settingsStore.importRules(from: url, replacingExisting: false) } catch {
+            do { try await environment.settingsManager.importRules(from: url, replacingExisting: false) } catch {
                 NSAlert(error: error).runModal()
             }
         }
@@ -196,7 +197,9 @@ private struct AdvancedRulesSettingsView: View {
         panel.nameFieldStringValue = "PotliJi-Rules.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task {
-            do { try await settingsStore.exportRules(to: url) } catch { NSAlert(error: error).runModal() }
+            do { try await environment.settingsManager.exportRules(to: url) } catch {
+                NSAlert(error: error).runModal()
+            }
         }
     }
 }

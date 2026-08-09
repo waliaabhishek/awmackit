@@ -4,8 +4,6 @@ import SwiftUI
 @MainActor
 final class WindowPresenter {
     static let shared = WindowPresenter()
-    static let onboardingVersionKey = AppIdentity.onboardingVersionKey
-    static let currentOnboardingVersion = 2
     private var windows: [String: NSWindow] = [:]
 
     func showSettings() {
@@ -28,45 +26,7 @@ final class WindowPresenter {
         }
     }
 
-    func showHistory() {
-        showWindow(id: "history", title: "Link History", size: NSSize(width: 820, height: 520)) {
-            AnyView(
-                HistoryView()
-                    .environmentObject(AppEnvironment.shared)
-                    .environmentObject(AppEnvironment.shared.historyStore)
-                    .frame(minWidth: 760, minHeight: 480, alignment: .top)
-            )
-        }
-    }
-
-    func showRoutingLog() {
-        showWindow(id: "log", title: "Routing Log", size: NSSize(width: 820, height: 520)) {
-            AnyView(
-                RoutingLogView()
-                    .environmentObject(AppEnvironment.shared.routingLogger)
-                    .frame(minWidth: 760, minHeight: 480, alignment: .top)
-            )
-        }
-    }
-
-    func showOnboarding() {
-        showWindow(id: "onboarding", title: "Welcome to PotliJi", size: NSSize(width: 760, height: 610)) {
-            AnyView(
-                OnboardingView { [weak self] in
-                    UserDefaults.standard.set(
-                        Self.currentOnboardingVersion,
-                        forKey: Self.onboardingVersionKey
-                    )
-                    self?.windows["onboarding"]?.close()
-                }
-                .environmentObject(AppEnvironment.shared)
-                .environmentObject(AppEnvironment.shared.settingsStore)
-                .environmentObject(AppEnvironment.shared.browserCatalog)
-            )
-        }
-    }
-
-    private func showWindow(
+    func showWindow(
         id: String,
         title: String,
         size: NSSize,
@@ -96,5 +56,9 @@ final class WindowPresenter {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         windows[id] = window
+    }
+
+    func closeWindow(id: String) {
+        windows[id]?.close()
     }
 }

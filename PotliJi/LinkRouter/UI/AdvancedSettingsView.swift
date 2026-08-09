@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct AdvancedSettingsView: View {
-    @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var environment: LinkRouterEnvironment
     @EnvironmentObject private var settingsStore: SettingsStore
     @State private var pendingError: Error?
 
@@ -67,7 +67,7 @@ struct AdvancedSettingsView: View {
                         Text("\(environment.browserCatalog.allTargets.count) launch targets found")
                             .foregroundStyle(.secondary)
                         HStack {
-                            Button("Open Routing Log") { WindowPresenter.shared.showRoutingLog() }
+                            Button("Open Routing Log") { environment.windows.showRoutingLog() }
                             Button("Refresh Browser Catalog") {
                                 Task { await environment.browserCatalog.refresh() }
                             }
@@ -112,7 +112,7 @@ struct AdvancedSettingsView: View {
                             alert.addButton(withTitle: "Cancel")
                             if alert.runModal() == .alertFirstButtonReturn {
                                 settingsStore.settings.linkRouter = LinkRouterSettings()
-                                environment.linkRouterModule.configureLaunchAtLogin()
+                                environment.reconcileLaunchAtLogin()
                             }
                         }
                     }
@@ -160,7 +160,7 @@ struct AdvancedSettingsView: View {
         Task {
             do {
                 try await settingsStore.importAllSettings(from: url)
-                environment.linkRouterModule.configureLaunchAtLogin()
+                environment.reconcileLaunchAtLogin()
             } catch {
                 pendingError = error
             }
@@ -173,7 +173,7 @@ struct AdvancedSettingsView: View {
         panel.nameFieldStringValue = "PotliJi-Link-Rules.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task {
-            do { try await settingsStore.exportRules(to: url) } catch { pendingError = error }
+            do { try await environment.settingsManager.exportRules(to: url) } catch { pendingError = error }
         }
     }
 
@@ -193,7 +193,7 @@ struct AdvancedSettingsView: View {
         guard response != .alertThirdButtonReturn else { return }
         Task {
             do {
-                try await settingsStore.importRules(
+                try await environment.settingsManager.importRules(
                     from: url,
                     replacingExisting: response == .alertSecondButtonReturn
                 )
@@ -215,7 +215,7 @@ struct AdvancedSettingsView: View {
         Task {
             do {
                 _ = try await settingsStore.backUpAndResetAfterLoadFailure()
-                environment.linkRouterModule.configureLaunchAtLogin()
+                environment.reconcileLaunchAtLogin()
             } catch {
                 pendingError = error
             }

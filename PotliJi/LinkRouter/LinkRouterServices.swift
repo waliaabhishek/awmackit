@@ -4,6 +4,12 @@ import LinkRouterCore
 
 @MainActor
 final class LinkRouterServices: NSObject {
+    private unowned let environment: LinkRouterEnvironment
+
+    init(environment: LinkRouterEnvironment) {
+        self.environment = environment
+    }
+
     @objc func openURLs(
         _ pasteboard: NSPasteboard,
         userData: String?,
@@ -43,7 +49,7 @@ final class LinkRouterServices: NSObject {
             forcePrompt: forcePrompt || modifiers.contains(.option),
             openInBackground: modifiers.contains(.shift)
         )
-        Task { await AppEnvironment.shared.router.route(request) }
+        Task { await environment.coordinator.route(request) }
     }
 
     static func extractURLs(from text: String) -> [URL] {

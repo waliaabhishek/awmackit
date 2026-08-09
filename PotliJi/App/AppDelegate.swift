@@ -1,45 +1,61 @@
 import AppKit
-import LinkRouterCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let environment = AppEnvironment.shared
-    private lazy var statusMenuController = StatusMenuController(environment: environment)
-    private let servicesProvider = LinkRouterServices()
+    private lazy var statusMenuController = StatusMenuController(
+        registry: environment.moduleRegistry
+    )
     private var isFinishingTermination = false
+    private var didFinishStarting = false
+    private var pendingURLs: [URL] = []
+    private var pendingHandoffActivities: [NSUserActivity] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         ApplicationActivationController.shared.start()
-        NSApp.servicesProvider = servicesProvider
-        NSUpdateDynamicServices()
 
         Task { @MainActor in
             await environment.start()
-            statusMenuController.start()
+            didFinishStarting = true
 
-            if !environment.settingsStore.settings.linkRouter.showMenuBarIcon {
+            if !pendingURLs.isEmpty {
+                _ = environment.moduleRegistry.dispatchIncomingURLs(pendingURLs)
+                pendingURLs.removeAll()
+            }
+            for activity in pendingHandoffActivities {
+                _ = environment.moduleRegistry.dispatchHandoff(activity)
+            }
+            pendingHandoffActivities.removeAll()
+
+            if let provider = environment.moduleRegistry
+                .capabilities((any ServicesProviding).self)
+                .first
+            {
+                NSApp.servicesProvider = provider.servicesProvider
+                NSUpdateDynamicServices()
+            }
+
+            statusMenuController.start()
+            if environment.moduleRegistry
+                .capabilities((any StatusItemProviding).self)
+                .first?
+                .statusItemConfiguration
+                .isVisible() == false
+            {
                 statusMenuController.temporarilyReveal()
             }
 
-            if UserDefaults.standard.integer(forKey: WindowPresenter.onboardingVersionKey)
-                < WindowPresenter.currentOnboardingVersion
-            {
-                WindowPresenter.shared.showOnboarding()
+            for provider in environment.moduleRegistry.capabilities((any OnboardingProviding).self) {
+                provider.presentOnboardingIfNeeded()
             }
         }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        var webURLs: [URL] = []
-        for url in urls {
-            if CustomURLCommand.supports(url) {
-                environment.router.handleCustomScheme(url)
-            } else {
-                webURLs.append(url)
-            }
-        }
-        if !webURLs.isEmpty {
-            environment.router.handleIncoming(webURLs, trigger: .systemLink)
+        if didFinishStarting {
+            _ = environment.moduleRegistry.dispatchIncomingURLs(urls)
+        } else {
+            pendingURLs.append(contentsOf: urls)
         }
     }
 
@@ -48,11 +64,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         continue userActivity: NSUserActivity,
         restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void
     ) -> Bool {
-        guard userActivity.activityType == NSUserActivityTypeBrowsingWeb,
-            let url = userActivity.webpageURL
-        else { return false }
-        environment.router.handleIncoming([url], trigger: .handoff)
-        return true
+        if didFinishStarting {
+            return environment.moduleRegistry.dispatchHandoff(userActivity)
+        }
+        let canHandle = environment.moduleRegistry
+            .capabilities((any HandoffHandling).self, runningOnly: false)
+            .contains { $0.canHandleHandoffActivity(userActivity) }
+        if canHandle {
+            pendingHandoffActivities.append(userActivity)
+        }
+        return canHandle
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -65,8 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !isFinishingTermination else { return .terminateNow }
         isFinishingTermination = true
         Task { @MainActor in
-            try? await environment.settingsStore.saveImmediately()
-            try? await environment.historyStore.flush()
+            await environment.prepareForTermination()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

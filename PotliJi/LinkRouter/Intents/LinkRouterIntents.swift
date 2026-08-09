@@ -24,9 +24,9 @@ struct OpenURLWithPotliJiIntent: AppIntent {
     var background: Bool
 
     func perform() async throws -> some IntentResult {
-        await AppEnvironment.shared.browserCatalog.loadIfNeeded()
+        await LinkRouterRuntime.environment.browserCatalog.loadIfNeeded()
         let forcedTarget = await MainActor.run {
-            browser.flatMap { AppEnvironment.shared.browserCatalog.target(withID: $0.id) }
+            browser.flatMap { LinkRouterRuntime.environment.browserCatalog.target(withID: $0.id) }
         }
         let request = RouteRequest(
             urls: [url],
@@ -37,7 +37,7 @@ struct OpenURLWithPotliJiIntent: AppIntent {
             openInNewWindow: newWindow,
             bypassRules: forcedTarget != nil
         )
-        await AppEnvironment.shared.router.route(request)
+        await LinkRouterRuntime.environment.coordinator.route(request)
         return .result()
     }
 }
@@ -55,9 +55,9 @@ struct CleanURLIntent: AppIntent {
         guard url.absoluteString.utf8.count <= URLSanitizer.maximumInputBytes else {
             throw IntentError.message("The URL is too large to clean safely.")
         }
-        await AppEnvironment.shared.settingsStore.loadIfNeeded()
+        await LinkRouterRuntime.environment.settingsStore.loadIfNeeded()
         let sanitizer = await MainActor.run { () -> URLSanitizer in
-            let settings = AppEnvironment.shared.settingsStore.settings.linkRouter
+            let settings = LinkRouterRuntime.environment.settingsStore.settings.linkRouter
             return URLSanitizer(
                 additionalParameters: Set(settings.additionalTrackingParameters),
                 allowedParameters: Set(settings.allowedTrackingParameters),
@@ -89,7 +89,7 @@ struct OpenClipboardURLIntent: AppIntent {
             throw IntentError.message("The clipboard does not contain a web URL.")
         }
         let request = RouteRequest(urls: urls, trigger: .shortcut, forcePrompt: showPicker)
-        await AppEnvironment.shared.router.route(request)
+        await LinkRouterRuntime.environment.coordinator.route(request)
         return .result()
     }
 }
@@ -103,10 +103,11 @@ struct SetPrimaryBrowserIntent: AppIntent {
     var browser: BrowserTargetEntity
 
     func perform() async throws -> some IntentResult {
-        await AppEnvironment.shared.browserCatalog.loadIfNeeded()
+        await LinkRouterRuntime.environment.browserCatalog.loadIfNeeded()
         let updated = await MainActor.run { () -> Bool in
-            guard let target = AppEnvironment.shared.browserCatalog.target(withID: browser.id) else { return false }
-            AppEnvironment.shared.settingsStore.settings.linkRouter.primaryTarget = target
+            let environment = LinkRouterRuntime.environment
+            guard let target = environment.browserCatalog.target(withID: browser.id) else { return false }
+            environment.settingsStore.settings.linkRouter.primaryTarget = target
             return true
         }
         guard updated else { throw IntentError.message("That browser is no longer installed.") }

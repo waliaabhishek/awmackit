@@ -2,7 +2,7 @@ import AppKit
 import LinkRouterCore
 import SwiftUI
 
-struct SettingsRootView: View {
+struct LinkRouterSettingsRootView: View {
     enum Pane: String, CaseIterable, Identifiable {
         case general
         case browsers
@@ -64,11 +64,11 @@ struct SettingsRootView: View {
 }
 
 struct LinkRouterSettingsView: View {
-    var body: some View { SettingsRootView() }
+    var body: some View { LinkRouterSettingsRootView() }
 }
 
 private struct GeneralSettingsView: View {
-    @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var environment: LinkRouterEnvironment
     @EnvironmentObject private var settingsStore: SettingsStore
     @State private var isDefaultBrowser = DefaultBrowserManager().isPotliJiDefaultBrowser
     @State private var isChangingDefaultBrowser = false
@@ -139,7 +139,7 @@ private struct GeneralSettingsView: View {
                             get: { settingsStore.settings.linkRouter.launchAtLogin },
                             set: {
                                 settingsStore.settings.linkRouter.launchAtLogin = $0
-                                environment.linkRouterModule.configureLaunchAtLogin()
+                                environment.reconcileLaunchAtLogin()
                             }
                         )
                     )
@@ -151,7 +151,7 @@ private struct GeneralSettingsView: View {
                         detail: "Review how system links, browser choices, and default-handler setup work.",
                         systemImage: "questionmark.circle"
                     ) {
-                        Button("Run Guide Again") { WindowPresenter.shared.showOnboarding() }
+                        Button("Run Guide Again") { environment.windows.showOnboarding() }
                             .accessibilityLabel("Run first-use guide again")
                     }
                 }
@@ -184,7 +184,7 @@ private struct GeneralSettingsView: View {
     private func routeTestLink() {
         guard let url = URL(string: "https://example.com/?utm_source=potliji-setup") else { return }
         let request = RouteRequest(urls: [url], trigger: .manual)
-        Task { await environment.router.route(request) }
+        Task { await environment.coordinator.route(request) }
     }
 
 }

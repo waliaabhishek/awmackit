@@ -123,29 +123,6 @@ final class SettingsStore: ObservableObject {
         try await writer.write(settings, to: url)
     }
 
-    func importRules(from url: URL, replacingExisting: Bool) async throws {
-        await loadIfNeeded()
-        let imported = try await Task.detached(priority: .userInitiated) {
-            let data = try BoundedFileReader.read(from: url, maximumBytes: RuleTransfer.maximumDocumentBytes)
-            return try RuleTransfer().decode(data)
-        }.value
-        let migrated = Self.migratingRulesToCurrentModel(imported)
-        if replacingExisting {
-            settings.linkRouter.rules = migrated
-        } else {
-            let existingIDs = Set(settings.linkRouter.rules.map(\.id))
-            settings.linkRouter.rules.append(contentsOf: migrated.filter { !existingIDs.contains($0.id) })
-        }
-    }
-
-    func exportRules(to url: URL) async throws {
-        await loadIfNeeded()
-        let rules = settings.linkRouter.rules
-        try await Task.detached(priority: .userInitiated) {
-            try RuleTransfer().encode(rules).write(to: url, options: .atomic)
-        }.value
-    }
-
     @discardableResult
     func backUpAndResetAfterLoadFailure() async throws -> URL? {
         await loadIfNeeded()
@@ -272,7 +249,7 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    private nonisolated static func migratingRulesToCurrentModel(
+    nonisolated static func migratingRulesToCurrentModel(
         _ rules: [LinkRule]
     ) -> [LinkRule] {
         rules.map { rule in

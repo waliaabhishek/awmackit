@@ -34,25 +34,25 @@ struct BrowserTargetEntity: AppEntity, Identifiable, Hashable {
 
 struct BrowserTargetEntityQuery: EntityQuery {
     func entities(for identifiers: [BrowserTargetEntity.ID]) async throws -> [BrowserTargetEntity] {
-        await AppEnvironment.shared.browserCatalog.loadIfNeeded()
+        await LinkRouterRuntime.environment.browserCatalog.loadIfNeeded()
         return await MainActor.run {
-            let catalog = AppEnvironment.shared.browserCatalog
+            let catalog = LinkRouterRuntime.environment.browserCatalog
             return identifiers.compactMap(catalog.target(withID:)).map(BrowserTargetEntity.init(target:))
         }
     }
 
     func suggestedEntities() async throws -> [BrowserTargetEntity] {
-        await AppEnvironment.shared.browserCatalog.loadIfNeeded()
+        await LinkRouterRuntime.environment.browserCatalog.loadIfNeeded()
         return await MainActor.run {
-            AppEnvironment.shared.browserCatalog.allTargets.map(BrowserTargetEntity.init(target:))
+            LinkRouterRuntime.environment.browserCatalog.allTargets.map(BrowserTargetEntity.init(target:))
         }
     }
 
     func defaultResult() async -> BrowserTargetEntity? {
-        await AppEnvironment.shared.settingsStore.loadIfNeeded()
-        await AppEnvironment.shared.browserCatalog.loadIfNeeded()
+        await LinkRouterRuntime.environment.settingsStore.loadIfNeeded()
+        await LinkRouterRuntime.environment.browserCatalog.loadIfNeeded()
         return await MainActor.run {
-            let environment = AppEnvironment.shared
+            let environment = LinkRouterRuntime.environment
             let configured = environment.settingsStore.settings.linkRouter.primaryTarget
             let target: RouteTarget?
             switch configured.kind {

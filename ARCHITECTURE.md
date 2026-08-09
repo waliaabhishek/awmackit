@@ -37,12 +37,12 @@ This package is the stable domain layer and should remain reusable by a command-
 `PotliJi/App` provides:
 
 - `PotliJiApp` and the application delegate.
-- `AppEnvironment`, the composition root.
-- `ModuleRegistry` and `AppModule`.
-- JSON-backed settings.
-- Menu-bar and window presentation.
+- `AppEnvironment`, the application composition root.
+- `ModuleRegistry`, `AppModule`, and typed optional capabilities.
+- Strongly typed, versioned JSON settings.
+- The root Settings scene, status item, global Settings/Quit commands, and generic window presentation.
 
-Future utilities should register their own modules without adding unrelated behavior to `LinkRouterCoordinator`.
+The composition root is the only host location that names concrete modules. Other host components use the registry or capability protocols. Future utilities register beside Link Router without adding behavior to `LinkRouterCoordinator`.
 
 ### Link Router infrastructure
 
@@ -64,6 +64,8 @@ Future utilities should register their own modules without adding unrelated beha
 `PotliJi/LinkRouter` contains:
 
 - `LinkRouterModule`, the PotliJi integration boundary.
+- `LinkRouterEnvironment`, which owns browser discovery, routing, history, diagnostics, prompt UI, clipboard monitoring, and other Link Router dependencies.
+- `LinkRouterMenuProvider` and `LinkRouterWindowController`, which keep routing-specific AppKit behavior inside the module.
 - `LinkRouterCoordinator`, the routing pipeline.
 - Custom URL command parsing.
 - macOS Services.
@@ -120,32 +122,43 @@ The browser catalog is rebuilt from installed applications and browser support d
 
 ## Module integration contract
 
-The PotliJi host uses this shared contract:
+PotliJi uses a statically linked first-party module platform. It does not discover or download bundles. The universal contract deliberately stays small:
 
 ```swift
 @MainActor
 protocol AppModule: AnyObject {
-    var id: String { get }
-    var displayName: String { get }
-    var symbolName: String { get }
+    var descriptor: ModuleDescriptor { get }
+    var activationPolicy: ModuleActivationPolicy { get }
     var isEnabled: Bool { get }
 
-    func start()
-    func stop()
-    func settingsView() -> AnyView
+    func start() async throws
+    func stop() async
 }
 ```
+
+`ModuleDescriptor` supplies the stable identifier, display name, symbol, and deterministic order. `ModuleActivationPolicy` is either required or user-controlled. Installed means registered, enabled means allowed by that policy, running means `start()` completed, and failed carries an observable startup error. The registry rejects duplicate identifiers, makes start/stop idempotent, isolates startup failures, and stops modules in reverse deterministic order.
+
+Optional typed capabilities currently cover:
+
+- Module-owned Settings surfaces and menu contributions.
+- Status-item presentation.
+- Incoming URLs and Handoff activities.
+- macOS Services.
+- Onboarding presentation.
+- Application-termination flushing.
+
+There is no untyped event bus. `AppDelegate` queues early URL/Handoff events until module startup completes, then dispatches them deterministically through the registry. App Intents remain statically declared by Link Router and resolve its active environment through the registered `LinkRouterModule` boundary.
 
 The host centralizes:
 
 - Menu-bar ownership.
-- Command-palette registration.
-- Launch-at-login state.
-- Permission explanations.
+- Global Settings and Quit commands.
+- Root Settings composition.
+- Generic window creation and reuse.
 - Settings migration and export.
 - Product-level infrastructure that may be added explicitly in the future.
 
-The Link Router should continue to own:
+Link Router owns:
 
 - HTTP/HTTPS and custom command handling.
 - Browser and profile catalog.
@@ -153,6 +166,29 @@ The Link Router should continue to own:
 - Link prompt.
 - Link privacy and native-app routing.
 - Browser/share/service/shortcut integrations.
+- Launch-at-login reconciliation for its current setting.
+- Link history and routing-diagnostic persistence.
+
+Link Router uses the required activation policy. Its “Apply automatic routing” setting changes routing behavior; it does not stop the module or prevent system links, Services, extensions, and commands from being received.
+
+## Settings and menu composition
+
+PotliJi owns one root Settings scene. The root discovers stable `ModuleSettingsContribution` values from registered modules and presents an empty or failed state when appropriate. Link Router caches and supplies its existing multi-pane settings root with its own environment dependencies injected, so host code does not construct Link Router panes.
+
+The status-menu controller owns the `NSStatusItem`, contribution ordering, separators, and global Settings/Quit items. Link Router’s provider builds browser selection, clipboard, history, routing-log, and default-handler items and supplies its current icon presentation. A later module adds another contribution without editing Link Router menu code.
+
+`PotliJiSettings` remains a strongly typed, versioned top-level model. Module settings are explicit fields such as `linkRouter`; a future module adds its own field with a schema-version increment and tested migration. Link Router rule import/export is owned by `LinkRouterSettingsManager`. The existing all-settings JSON format and migrations remain intact.
+
+## Adding a first-party module
+
+1. Implement `AppModule` and only the optional capability protocols the module needs.
+2. Create a module-owned environment for its lifecycle and dependencies.
+3. Register the module once in `AppEnvironment`, with a unique stable identifier and deterministic order.
+4. Supply a cached settings contribution and/or menu contributions when needed.
+5. Add typed persisted settings through an explicit schema migration.
+6. Add fixture-backed lifecycle, contribution, and event-dispatch tests plus module-specific tests.
+
+No Link Router file should need modification. Module Platform v1 deliberately does not include dynamic loading, third-party plugins, installation/removal, a marketplace, a generic dependency-injection framework, or a generic event bus.
 
 ## Concurrency model
 

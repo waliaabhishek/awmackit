@@ -5,47 +5,33 @@ final class AppEnvironment: ObservableObject {
     static let shared = AppEnvironment()
 
     let settingsStore: SettingsStore
-    let browserCatalog: BrowserCatalog
-    let historyStore: HistoryStore
-    let routingLogger: RoutingLogger
-    let promptController: BrowserPromptController
-    let pasteboardMonitor: PasteboardMonitor
+    let moduleRegistry: ModuleRegistry
     let migrationReport: LegacyDataMigrationReport
-
-    lazy var launcher = BrowserLauncher(browserCatalog: browserCatalog)
-    lazy var router = LinkRouterCoordinator(
-        settingsStore: settingsStore,
-        browserCatalog: browserCatalog,
-        launcher: launcher,
-        historyStore: historyStore,
-        logger: routingLogger,
-        promptController: promptController
-    )
-    lazy var linkRouterModule = LinkRouterModule(environment: self)
 
     private init() {
         migrationReport = LegacyDataMigrator.migrate()
         settingsStore = SettingsStore()
-        browserCatalog = BrowserCatalog()
-        historyStore = HistoryStore()
-        routingLogger = RoutingLogger()
-        promptController = BrowserPromptController()
-        pasteboardMonitor = PasteboardMonitor()
+        moduleRegistry = ModuleRegistry()
+
+        let linkRouterEnvironment = LinkRouterEnvironment(
+            settingsStore: settingsStore,
+            migrationIssues: migrationReport.issues
+        )
+        let linkRouterModule = LinkRouterModule(environment: linkRouterEnvironment)
+        do {
+            try moduleRegistry.register(linkRouterModule)
+        } catch {
+            preconditionFailure("The application composition root registered duplicate modules: \(error)")
+        }
     }
 
     func start() async {
-        async let loadSettings: Void = settingsStore.loadIfNeeded()
-        async let refreshCatalog: Void = browserCatalog.loadApplicationsIfNeeded()
-        async let loadHistory: Void = historyStore.loadIfNeeded()
-        _ = await (loadSettings, refreshCatalog, loadHistory)
+        await settingsStore.loadIfNeeded()
+        await moduleRegistry.startAll()
+    }
 
-        for issue in migrationReport.issues {
-            routingLogger.log(.warning, stage: "Data Migration", issue)
-        }
-
-        ModuleRegistry.shared.register(linkRouterModule)
-        pasteboardMonitor.configure(environment: self)
-        pasteboardMonitor.startIfNeeded()
-        browserCatalog.refreshDetailsInBackground()
+    func prepareForTermination() async {
+        try? await settingsStore.saveImmediately()
+        await moduleRegistry.prepareForApplicationTermination()
     }
 }

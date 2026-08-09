@@ -29,8 +29,13 @@ final class BrowserPromptController {
     private var keyMonitor: Any?
     private var flagsMonitor: Any?
     private var preservesPosition = false
+    private let iconProvider: (RouteTarget) -> NSImage
 
     private static let promptOriginKey = AppIdentity.promptOriginKey
+
+    init(iconProvider: @escaping (RouteTarget) -> NSImage = { _ in NSImage() }) {
+        self.iconProvider = iconProvider
+    }
 
     func choose(
         url: URL,
@@ -72,7 +77,7 @@ final class BrowserPromptController {
             showsURL: request.showsURL,
             allowActions: request.allowActions,
             controlOpensInBackground: request.controlOpensInBackground,
-            iconProvider: { AppEnvironment.shared.browserCatalog.icon(for: $0) },
+            iconProvider: iconProvider,
             completion: { [weak self] selection in self?.dismiss(result: selection) },
             cancellation: { [weak self] in self?.dismiss(result: nil) }
         )

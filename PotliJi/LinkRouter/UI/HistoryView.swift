@@ -3,7 +3,7 @@ import LinkRouterCore
 import SwiftUI
 
 struct HistoryView: View {
-    @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var environment: LinkRouterEnvironment
     @EnvironmentObject private var historyStore: HistoryStore
     @State private var searchText = ""
     @State private var selection: LinkHistoryEntry.ID?
@@ -114,7 +114,7 @@ struct HistoryView: View {
 
     private func open(_ entry: LinkHistoryEntry, forcePrompt: Bool) {
         let request = RouteRequest(urls: [entry.finalURL], trigger: .manual, forcePrompt: forcePrompt)
-        Task { await environment.router.route(request) }
+        Task { await environment.coordinator.route(request) }
     }
 
     private func copy(_ url: URL) {

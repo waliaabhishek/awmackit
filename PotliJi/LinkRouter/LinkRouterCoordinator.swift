@@ -41,57 +41,6 @@ final class LinkRouterCoordinator {
         targetResolver = RouteTargetResolver(browserCatalog: browserCatalog)
     }
 
-    func handleIncoming(_ urls: [URL], trigger: RouterTrigger = .systemLink) {
-        let source = SourceAppResolver.shared.resolve()
-        let eventModifiers = NSEvent.modifierFlags
-        Task {
-            await settingsStore.loadIfNeeded()
-            let settings = settingsStore.settings.linkRouter
-            logger.isEnabled = settings.logLevel != .off
-            if !settings.isEnabled {
-                logger.log(
-                    .warning, stage: "Router",
-                    "Routing rules and App Links are paused; forwarding URLs to the configured primary target.")
-                let request = RouteRequest(
-                    urls: urls,
-                    sourceApplication: source,
-                    trigger: trigger,
-                    forcedTarget: settings.primaryTarget,
-                    bypassRules: true
-                )
-                await route(request, eventModifiers: eventModifiers)
-            } else {
-                let request = RouteRequest(urls: urls, sourceApplication: source, trigger: trigger)
-                await route(request, eventModifiers: eventModifiers)
-            }
-        }
-    }
-
-    func handleCustomScheme(_ url: URL) {
-        let eventModifiers = NSEvent.modifierFlags
-        Task {
-            do {
-                await settingsStore.loadIfNeeded()
-                await browserCatalog.loadApplicationsIfNeeded()
-                let command = try CustomURLCommand(url: url, browserCatalog: browserCatalog)
-                switch command.action {
-                case .open(let request):
-                    var request = request
-                    request.sourceApplication = SourceAppResolver.shared.resolve()
-                    await route(request, eventModifiers: eventModifiers)
-                case .cleanAndCopy(let url):
-                    copySanitizedURL(url)
-                case .showSettings:
-                    WindowPresenter.shared.showSettings()
-                case .showHistory:
-                    WindowPresenter.shared.showHistory()
-                }
-            } catch {
-                present(error)
-            }
-        }
-    }
-
     func route(
         _ incomingRequest: RouteRequest,
         eventModifiers: NSEvent.ModifierFlags = []

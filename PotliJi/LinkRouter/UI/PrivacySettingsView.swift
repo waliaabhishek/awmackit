@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 struct PrivacySettingsView: View {
-    @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var environment: LinkRouterEnvironment
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var historyStore: HistoryStore
     @State private var showsAdvancedSettings = false
@@ -147,7 +147,7 @@ struct PrivacySettingsView: View {
                     Spacer()
 
                     Button("Open History") {
-                        WindowPresenter.shared.showHistory()
+                        environment.windows.showHistory()
                     }
                     .buttonStyle(.bordered)
 

@@ -184,7 +184,7 @@ final class LegacyDataMigratorTests: XCTestCase {
 
         let migratedVersion = defaults.integer(forKey: AppIdentity.onboardingVersionKey)
         XCTAssertEqual(migratedVersion, 1)
-        XCTAssertLessThan(migratedVersion, WindowPresenter.currentOnboardingVersion)
+        XCTAssertLessThan(migratedVersion, LinkRouterWindowController.currentOnboardingVersion)
     }
 
     private func makeHistoryEntry() -> LinkHistoryEntry {

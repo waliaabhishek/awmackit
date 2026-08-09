@@ -3,7 +3,7 @@ import LinkRouterCore
 import SwiftUI
 
 struct OnboardingView: View {
-    @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var environment: LinkRouterEnvironment
     @EnvironmentObject private var settingsStore: SettingsStore
     @State private var step = 0
     @State private var isDefaultBrowser = DefaultBrowserManager().isPotliJiDefaultBrowser

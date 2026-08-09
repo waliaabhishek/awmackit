@@ -17,6 +17,17 @@ This repository builds a macOS menu-bar application with LaunchServices URL hand
 - Shared host contracts use neutral names such as `AppModule`, `ModuleRegistry`, and `AppEnvironment`.
 - Do not create another product or architectural layer above or beside PotliJi. Run `./Scripts/validate-naming.py` when changing names; its historical-identity allowlist must stay exact and migration-specific.
 
+## Module platform boundaries
+
+- First-party modules are statically linked and registered only in `AppEnvironment`, the application composition root. PotliJi does not load third-party bundles.
+- Keep `AppModule` limited to descriptor metadata, activation policy, enabled state, and idempotent lifecycle. Add typed optional capabilities for Settings, menu items, system events, Services, onboarding, or termination behavior only when a real module needs them.
+- `ModuleRegistry` owns deterministic ordering and observable lifecycle state. Duplicate identifiers must fail explicitly, and one module failure must not prevent unrelated modules from starting.
+- The host owns the root Settings scene, status item, global Settings/Quit commands, shared settings persistence, and generic window presentation. Modules provide stable settings and menu contributions.
+- Module-specific dependency containers must not be added to the host environment. Link Router services belong to `LinkRouterEnvironment`; a future module supplies its own environment and is registered beside Link Router at the composition root.
+- Required module activation is distinct from feature policy. Link Router remains running to receive links and integrations when automatic routing is disabled.
+- Add future persisted module settings as a strongly typed top-level field with an intentional schema-version migration. Do not introduce an untyped plugin-settings dictionary.
+- Prove new platform behavior with test-only fixture modules. Never add a production File Router placeholder.
+
 ## Browser-extension source and artifacts
 
 - `BrowserExtensions/LinkRouter/common` is the single source of truth for Safari, Chromium, and Firefox WebExtension HTML/JavaScript.
