@@ -114,7 +114,7 @@ struct HistoryView: View {
 
     private func open(_ entry: LinkHistoryEntry, forcePrompt: Bool) {
         let request = RouteRequest(urls: [entry.finalURL], trigger: .manual, forcePrompt: forcePrompt)
-        Task { await environment.coordinator.route(request) }
+        Task { await environment.routingGateway.submit(request, policy: .explicit) }
     }
 
     private func copy(_ url: URL) {

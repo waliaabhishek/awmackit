@@ -3,15 +3,8 @@ import SwiftUI
 struct AppSettingsRootView: View {
     @ObservedObject var registry: ModuleRegistry
 
-    private var contributions: [ModuleSettingsContribution] {
-        registry.capabilities((any SettingsProviding).self, runningOnly: false)
-            .map(\.settingsContribution)
-            .sorted { lhs, rhs in
-                if lhs.displayOrder != rhs.displayOrder {
-                    return lhs.displayOrder < rhs.displayOrder
-                }
-                return lhs.id < rhs.id
-            }
+    private var contributions: [RegisteredModuleSettingsContribution] {
+        registry.settingsContributions()
     }
 
     var body: some View {
@@ -30,7 +23,10 @@ struct AppSettingsRootView: View {
                 ForEach(contributions, id: \.id) { contribution in
                     settingsSurface(contribution)
                         .tabItem {
-                            Label(contribution.displayName, systemImage: contribution.symbolName)
+                            Label(
+                                contribution.descriptor.displayName,
+                                systemImage: contribution.descriptor.symbolName
+                            )
                         }
                         .tag(contribution.id)
                 }
@@ -39,10 +35,10 @@ struct AppSettingsRootView: View {
     }
 
     @ViewBuilder
-    private func settingsSurface(_ contribution: ModuleSettingsContribution) -> some View {
-        if case .failed(let failure) = registry.state(forModuleID: contribution.moduleID) {
+    private func settingsSurface(_ contribution: RegisteredModuleSettingsContribution) -> some View {
+        if case .failed(let failure) = contribution.state {
             ContentUnavailableView(
-                "\(contribution.displayName) Is Unavailable",
+                "\(contribution.descriptor.displayName) Is Unavailable",
                 systemImage: "exclamationmark.triangle",
                 description: Text(failure.message)
             )

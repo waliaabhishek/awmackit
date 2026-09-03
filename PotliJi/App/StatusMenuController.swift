@@ -1,6 +1,18 @@
 import AppKit
 import Combine
 
+enum StatusItemVisibilityPolicy {
+    static func shouldShow(
+        isTemporarilyVisible: Bool,
+        menuContributingModuleCount: Int,
+        primaryProviderIsVisible: Bool?
+    ) -> Bool {
+        isTemporarilyVisible
+            || menuContributingModuleCount > 1
+            || (primaryProviderIsVisible ?? true)
+    }
+}
+
 @MainActor
 final class StatusMenuController: NSObject, NSMenuDelegate {
     private unowned let registry: ModuleRegistry
@@ -59,7 +71,12 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     private func reconcileStatusItem() {
-        let shouldShow = isTemporarilyVisible || (statusConfiguration?.isVisible() ?? true)
+        let contributingModuleCount = Set(registry.menuContributions().map(\.id.moduleID)).count
+        let shouldShow = StatusItemVisibilityPolicy.shouldShow(
+            isTemporarilyVisible: isTemporarilyVisible,
+            menuContributingModuleCount: contributingModuleCount,
+            primaryProviderIsVisible: statusConfiguration?.isVisible()
+        )
         if shouldShow {
             ensureStatusItem()
         } else if let statusItem {
@@ -94,14 +111,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     private func rebuildMenu() {
         menu.removeAllItems()
-        let contributions = registry.capabilities((any MenuContributing).self)
-            .flatMap(\.menuContributions)
-            .sorted { lhs, rhs in
-                if lhs.displayOrder != rhs.displayOrder {
-                    return lhs.displayOrder < rhs.displayOrder
-                }
-                return lhs.id < rhs.id
-            }
+        let contributions = registry.menuContributions()
 
         for contribution in contributions {
             let items = contribution.makeItems()

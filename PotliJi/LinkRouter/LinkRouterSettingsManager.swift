@@ -18,7 +18,7 @@ final class LinkRouterSettingsManager {
             )
             return try RuleTransfer().decode(data)
         }.value
-        let migrated = SettingsStore.migratingRulesToCurrentModel(imported)
+        let migrated = LinkRouterSettingsCodec.migratingRulesToCurrentModel(imported)
         if replacingExisting {
             settingsStore.settings.linkRouter.rules = migrated
         } else {

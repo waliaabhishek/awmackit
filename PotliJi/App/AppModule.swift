@@ -64,12 +64,15 @@ extension AppModule {
 }
 
 struct ModuleSettingsContribution {
-    let id: String
-    let moduleID: String
-    let displayName: String
-    let symbolName: String
-    let displayOrder: Int
     let view: AnyView
+}
+
+struct RegisteredModuleSettingsContribution: Identifiable {
+    let descriptor: ModuleDescriptor
+    let state: ModuleState
+    let view: AnyView
+
+    var id: String { descriptor.id }
 }
 
 @MainActor
@@ -80,6 +83,18 @@ protocol SettingsProviding: AppModule {
 struct ModuleMenuContribution {
     let id: String
     let displayOrder: Int
+    let makeItems: @MainActor () -> [NSMenuItem]
+}
+
+struct ModuleContributionID: Hashable {
+    let moduleID: String
+    let localID: String
+}
+
+struct RegisteredModuleMenuContribution: Identifiable {
+    let id: ModuleContributionID
+    let moduleDescriptor: ModuleDescriptor
+    let localDisplayOrder: Int
     let makeItems: @MainActor () -> [NSMenuItem]
 }
 
@@ -114,7 +129,12 @@ protocol HandoffHandling: AppModule {
 
 @MainActor
 protocol ServicesProviding: AppModule {
-    var servicesProvider: NSObject { get }
+    var servicesContribution: ModuleServicesContribution { get }
+}
+
+struct ModuleServicesContribution {
+    let selectors: [Selector]
+    let provider: NSObject
 }
 
 @MainActor
@@ -122,18 +142,16 @@ protocol OnboardingProviding: AppModule {
     func presentOnboardingIfNeeded()
 }
 
-@MainActor
-protocol ApplicationTerminationHandling: AppModule {
-    func prepareForApplicationTermination() async
-}
-
 enum ModuleRegistryError: LocalizedError, Equatable {
     case duplicateIdentifier(String)
+    case duplicateServiceSelector(String)
 
     var errorDescription: String? {
         switch self {
         case .duplicateIdentifier(let identifier):
             "A module with the identifier \(identifier) is already registered."
+        case .duplicateServiceSelector(let selector):
+            "More than one module registered the Services selector \(selector)."
         }
     }
 }
@@ -142,6 +160,9 @@ enum ModuleRegistryError: LocalizedError, Equatable {
 final class ModuleRegistry: ObservableObject {
     @Published private(set) var modules: [any AppModule] = []
     @Published private(set) var states: [String: ModuleState] = [:]
+
+    private var desiredRunning: [String: Bool] = [:]
+    private var lifecycleWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
 
     var statuses: [ModuleStatus] {
         modules.map { module in
@@ -158,9 +179,11 @@ final class ModuleRegistry: ObservableObject {
         guard self.module(withID: module.id) == nil else {
             throw ModuleRegistryError.duplicateIdentifier(module.id)
         }
+        try validateServiceSelectors(for: module)
         modules.append(module)
         modules.sort(by: Self.moduleSort)
         states[module.id] = .registered
+        desiredRunning[module.id] = false
     }
 
     func module(withID id: String) -> (any AppModule)? {
@@ -185,22 +208,62 @@ final class ModuleRegistry: ObservableObject {
         }
     }
 
-    func startAll() async {
-        for module in modules {
-            await reconcileActivation(for: module)
+    func settingsContributions(
+        runningOnly: Bool = false
+    ) -> [RegisteredModuleSettingsContribution] {
+        modules.compactMap { module in
+            if runningOnly, states[module.id] != .running { return nil }
+            guard let provider = module as? any SettingsProviding else { return nil }
+            return RegisteredModuleSettingsContribution(
+                descriptor: module.descriptor,
+                state: states[module.id] ?? .registered,
+                view: provider.settingsContribution.view
+            )
         }
+    }
+
+    func menuContributions(
+        runningOnly: Bool = true
+    ) -> [RegisteredModuleMenuContribution] {
+        modules.flatMap { module -> [RegisteredModuleMenuContribution] in
+            if runningOnly, states[module.id] != .running { return [] }
+            guard let provider = module as? any MenuContributing else { return [] }
+            return provider.menuContributions.map { contribution in
+                RegisteredModuleMenuContribution(
+                    id: ModuleContributionID(
+                        moduleID: module.id,
+                        localID: contribution.id
+                    ),
+                    moduleDescriptor: module.descriptor,
+                    localDisplayOrder: contribution.displayOrder,
+                    makeItems: contribution.makeItems
+                )
+            }
+        }
+        .sorted(by: Self.menuContributionSort)
+    }
+
+    func servicesContributions() -> [ModuleServicesContribution] {
+        capabilities((any ServicesProviding).self, runningOnly: false)
+            .map(\.servicesContribution)
+    }
+
+    func startAll() async {
+        let registeredModules = modules
+        registeredModules.forEach { desiredRunning[$0.id] = shouldRun($0) }
+        for module in registeredModules { await reconcileLifecycle(for: module) }
     }
 
     func reconcileActivation() async {
-        for module in modules {
-            await reconcileActivation(for: module)
-        }
+        let registeredModules = modules
+        registeredModules.forEach { desiredRunning[$0.id] = shouldRun($0) }
+        for module in registeredModules { await reconcileLifecycle(for: module) }
     }
 
     func stopAll() async {
-        for module in modules.reversed() {
-            await stop(module)
-        }
+        let registeredModules = modules
+        registeredModules.forEach { desiredRunning[$0.id] = false }
+        for module in registeredModules.reversed() { await reconcileLifecycle(for: module) }
     }
 
     func dispatchIncomingURLs(_ urls: [URL]) -> [URL] {
@@ -224,47 +287,52 @@ final class ModuleRegistry: ObservableObject {
         return false
     }
 
-    func prepareForApplicationTermination() async {
-        for handler in capabilities((any ApplicationTerminationHandling).self).reversed() {
-            await handler.prepareForApplicationTermination()
-        }
-        await stopAll()
-    }
-
-    private func reconcileActivation(for module: any AppModule) async {
-        if shouldRun(module) {
-            await start(module)
-        } else {
-            await stop(module)
-            if states[module.id] == .registered {
+    private func reconcileLifecycle(for module: any AppModule) async {
+        while true {
+            let wantsToRun = desiredRunning[module.id] ?? false
+            let state = states[module.id] ?? .registered
+            switch state {
+            case .registered, .stopped:
+                guard wantsToRun else {
+                    if state == .registered { states[module.id] = .stopped }
+                    return
+                }
+                states[module.id] = .starting
+                do {
+                    try await module.start()
+                    states[module.id] = .running
+                    resumeLifecycleWaiters(for: module.id)
+                } catch {
+                    await module.stop()
+                    states[module.id] = .failed(
+                        ModuleFailure(message: error.localizedDescription)
+                    )
+                    resumeLifecycleWaiters(for: module.id)
+                    return
+                }
+            case .running:
+                guard !wantsToRun else { return }
+                states[module.id] = .stopping
+                await module.stop()
                 states[module.id] = .stopped
+                resumeLifecycleWaiters(for: module.id)
+            case .starting, .stopping:
+                await waitForLifecycleTransition(of: module.id)
+            case .failed:
+                return
             }
         }
     }
 
-    private func start(_ module: any AppModule) async {
-        switch states[module.id] ?? .registered {
-        case .running, .starting, .failed:
-            return
-        case .registered, .stopped, .stopping:
-            break
-        }
-
-        states[module.id] = .starting
-        do {
-            try await module.start()
-            states[module.id] = .running
-        } catch {
-            await module.stop()
-            states[module.id] = .failed(ModuleFailure(message: error.localizedDescription))
+    private func waitForLifecycleTransition(of moduleID: String) async {
+        await withCheckedContinuation { continuation in
+            lifecycleWaiters[moduleID, default: []].append(continuation)
         }
     }
 
-    private func stop(_ module: any AppModule) async {
-        guard states[module.id] == .running else { return }
-        states[module.id] = .stopping
-        await module.stop()
-        states[module.id] = .stopped
+    private func resumeLifecycleWaiters(for moduleID: String) {
+        let waiters = lifecycleWaiters.removeValue(forKey: moduleID) ?? []
+        waiters.forEach { $0.resume() }
     }
 
     private func shouldRun(_ module: any AppModule) -> Bool {
@@ -274,10 +342,45 @@ final class ModuleRegistry: ObservableObject {
         }
     }
 
+    private func validateServiceSelectors(for module: any AppModule) throws {
+        guard let provider = module as? any ServicesProviding else { return }
+        let selectorNames = provider.servicesContribution.selectors.map(NSStringFromSelector)
+        if let duplicate = Dictionary(grouping: selectorNames, by: { $0 }).first(where: {
+            $0.value.count > 1
+        })?.key {
+            throw ModuleRegistryError.duplicateServiceSelector(duplicate)
+        }
+
+        let existingSelectors = Set(
+            modules.compactMap { $0 as? any ServicesProviding }
+                .flatMap { $0.servicesContribution.selectors }
+                .map(NSStringFromSelector)
+        )
+        if let duplicate = selectorNames.first(where: existingSelectors.contains) {
+            throw ModuleRegistryError.duplicateServiceSelector(duplicate)
+        }
+    }
+
     private static func moduleSort(_ lhs: any AppModule, _ rhs: any AppModule) -> Bool {
         if lhs.descriptor.displayOrder != rhs.descriptor.displayOrder {
             return lhs.descriptor.displayOrder < rhs.descriptor.displayOrder
         }
         return lhs.id < rhs.id
+    }
+
+    private static func menuContributionSort(
+        _ lhs: RegisteredModuleMenuContribution,
+        _ rhs: RegisteredModuleMenuContribution
+    ) -> Bool {
+        if lhs.moduleDescriptor.displayOrder != rhs.moduleDescriptor.displayOrder {
+            return lhs.moduleDescriptor.displayOrder < rhs.moduleDescriptor.displayOrder
+        }
+        if lhs.id.moduleID != rhs.id.moduleID {
+            return lhs.id.moduleID < rhs.id.moduleID
+        }
+        if lhs.localDisplayOrder != rhs.localDisplayOrder {
+            return lhs.localDisplayOrder < rhs.localDisplayOrder
+        }
+        return lhs.id.localID < rhs.id.localID
     }
 }

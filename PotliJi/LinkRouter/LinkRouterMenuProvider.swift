@@ -11,7 +11,7 @@ final class LinkRouterMenuProvider: NSObject {
     }
 
     var contribution: ModuleMenuContribution {
-        ModuleMenuContribution(id: "link-router.commands", displayOrder: 100) { [weak self] in
+        ModuleMenuContribution(id: "commands", displayOrder: 100) { [weak self] in
             self?.makeItems() ?? []
         }
     }
@@ -280,21 +280,15 @@ final class LinkRouterMenuProvider: NSObject {
         let source = SourceAppResolver.shared.resolve()
         let modifiers = NSEvent.modifierFlags
         Task {
-            await environment.settingsStore.loadIfNeeded()
-            let settings = environment.settingsStore.settings.linkRouter
-            let request: RouteRequest
-            if settings.isEnabled {
-                request = RouteRequest(urls: urls, sourceApplication: source, trigger: trigger)
-            } else {
-                request = RouteRequest(
+            await environment.routingGateway.submit(
+                RouteRequest(
                     urls: urls,
                     sourceApplication: source,
-                    trigger: trigger,
-                    forcedTarget: settings.primaryTarget,
-                    bypassRules: true
-                )
-            }
-            await environment.coordinator.route(request, eventModifiers: modifiers)
+                    trigger: trigger
+                ),
+                policy: .automatic,
+                eventModifiers: modifiers
+            )
         }
     }
 

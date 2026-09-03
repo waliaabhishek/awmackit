@@ -31,7 +31,7 @@ final class AppEnvironment: ObservableObject {
     }
 
     func prepareForTermination() async {
+        await moduleRegistry.stopAll()
         try? await settingsStore.saveImmediately()
-        await moduleRegistry.prepareForApplicationTermination()
     }
 }

@@ -21,12 +21,14 @@ This repository builds a macOS menu-bar application with LaunchServices URL hand
 
 - First-party modules are statically linked and registered only in `AppEnvironment`, the application composition root. PotliJi does not load third-party bundles.
 - Keep `AppModule` limited to descriptor metadata, activation policy, enabled state, and idempotent lifecycle. Add typed optional capabilities for Settings, menu items, system events, Services, onboarding, or termination behavior only when a real module needs them.
-- `ModuleRegistry` owns deterministic ordering and observable lifecycle state. Duplicate identifiers must fail explicitly, and one module failure must not prevent unrelated modules from starting.
+- `ModuleRegistry` owns desired-state reconciliation, deterministic ordering, and observable lifecycle state. Opposing start/stop requests may arrive across suspension points; preserve idempotence and converge each module to the latest requested state. Duplicate identifiers must fail explicitly, and one module failure must not prevent unrelated modules from starting.
 - The host owns the root Settings scene, status item, global Settings/Quit commands, shared settings persistence, and generic window presentation. Modules provide stable settings and menu contributions.
-- Module-specific dependency containers must not be added to the host environment. Link Router services belong to `LinkRouterEnvironment`; a future module supplies its own environment and is registered beside Link Router at the composition root.
+- Contribution ownership belongs to the registry: a Settings contribution inherits its module identifier and order, while each menu contribution identifies its item factory with a module-local identifier and order. Keep Services selectors static and unique; the host bridge forwards them to module-owned providers.
+- Module-specific dependency containers must not be added to the host environment. Link Router services, settings codec, routing gateway, and coordinator belong to `LinkRouterEnvironment` or the Link Router module; a future module supplies its own environment and is registered beside Link Router at the composition root.
 - Required module activation is distinct from feature policy. Link Router remains running to receive links and integrations when automatic routing is disabled.
+- Route every Link Router request through `LinkRouterRoutingGateway`. Automatic system-link, Handoff, and menu “Open URL from Clipboard” requests honor the automatic-routing toggle; explicit custom-open commands, Services, App Intents, history retries, and setup tests preserve the caller's request.
 - Add future persisted module settings as a strongly typed top-level field with an intentional schema-version migration. Do not introduce an untyped plugin-settings dictionary.
-- Prove new platform behavior with test-only fixture modules. Never add a production File Router placeholder.
+- Read `ARCHITECTURE.md` before adding a first-party module. Prove platform behavior with test-only fixture modules; production registration begins only when the module is real.
 
 ## Browser-extension source and artifacts
 

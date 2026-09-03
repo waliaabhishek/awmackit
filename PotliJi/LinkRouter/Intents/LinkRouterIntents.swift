@@ -37,7 +37,7 @@ struct OpenURLWithPotliJiIntent: AppIntent {
             openInNewWindow: newWindow,
             bypassRules: forcedTarget != nil
         )
-        await LinkRouterRuntime.environment.coordinator.route(request)
+        await LinkRouterRuntime.environment.routingGateway.submit(request, policy: .explicit)
         return .result()
     }
 }
@@ -89,7 +89,7 @@ struct OpenClipboardURLIntent: AppIntent {
             throw IntentError.message("The clipboard does not contain a web URL.")
         }
         let request = RouteRequest(urls: urls, trigger: .shortcut, forcePrompt: showPicker)
-        await LinkRouterRuntime.environment.coordinator.route(request)
+        await LinkRouterRuntime.environment.routingGateway.submit(request, policy: .explicit)
         return .result()
     }
 }

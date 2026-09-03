@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class LinkRouterModule: AppModule, SettingsProviding, MenuContributing,
     StatusItemProviding, IncomingURLHandling, HandoffHandling, ServicesProviding,
-    OnboardingProviding, ApplicationTerminationHandling
+    OnboardingProviding
 {
     static let moduleID = "link-router"
 
@@ -27,11 +27,6 @@ final class LinkRouterModule: AppModule, SettingsProviding, MenuContributing,
         linkRouterEnvironment = environment
         linkRouterServices = LinkRouterServices(environment: environment)
         settingsSurface = ModuleSettingsContribution(
-            id: "link-router.settings",
-            moduleID: Self.moduleID,
-            displayName: "Link Router",
-            symbolName: "arrow.triangle.branch",
-            displayOrder: 100,
             view: AnyView(
                 LinkRouterSettingsView()
                     .environmentObject(environment)
@@ -49,7 +44,15 @@ final class LinkRouterModule: AppModule, SettingsProviding, MenuContributing,
     var statusItemConfiguration: ModuleStatusItemConfiguration {
         linkRouterEnvironment.menuProvider.statusItemConfiguration
     }
-    var servicesProvider: NSObject { linkRouterServices }
+    var servicesContribution: ModuleServicesContribution {
+        ModuleServicesContribution(
+            selectors: [
+                #selector(LinkRouterServices.openURLs(_:userData:error:)),
+                #selector(LinkRouterServices.openURLsWithPrompt(_:userData:error:)),
+            ],
+            provider: linkRouterServices
+        )
+    }
 
     func start() async throws {
         guard !isStarted else { return }
@@ -94,40 +97,17 @@ final class LinkRouterModule: AppModule, SettingsProviding, MenuContributing,
         }
     }
 
-    func prepareForApplicationTermination() async {
-        try? await linkRouterEnvironment.historyStore.flush()
-    }
-
     private func routeIncoming(_ urls: [URL], trigger: RouterTrigger) {
         let source = SourceAppResolver.shared.resolve()
         let eventModifiers = NSEvent.modifierFlags
         Task {
-            await linkRouterEnvironment.settingsStore.loadIfNeeded()
-            let settings = linkRouterEnvironment.settingsStore.settings.linkRouter
-            linkRouterEnvironment.routingLogger.isEnabled = settings.logLevel != .off
-            let request: RouteRequest
-            if settings.isEnabled {
-                request = RouteRequest(
+            await linkRouterEnvironment.routingGateway.submit(
+                RouteRequest(
                     urls: urls,
                     sourceApplication: source,
                     trigger: trigger
-                )
-            } else {
-                linkRouterEnvironment.routingLogger.log(
-                    .warning,
-                    stage: "Router",
-                    "Routing rules and App Links are paused; forwarding URLs to the configured primary target."
-                )
-                request = RouteRequest(
-                    urls: urls,
-                    sourceApplication: source,
-                    trigger: trigger,
-                    forcedTarget: settings.primaryTarget,
-                    bypassRules: true
-                )
-            }
-            await linkRouterEnvironment.coordinator.route(
-                request,
+                ),
+                policy: .automatic,
                 eventModifiers: eventModifiers
             )
         }
@@ -147,8 +127,9 @@ final class LinkRouterModule: AppModule, SettingsProviding, MenuContributing,
                 case .open(let incomingRequest):
                     var request = incomingRequest
                     request.sourceApplication = SourceAppResolver.shared.resolve()
-                    await linkRouterEnvironment.coordinator.route(
+                    await linkRouterEnvironment.routingGateway.submit(
                         request,
+                        policy: .explicit,
                         eventModifiers: eventModifiers
                     )
                 case .cleanAndCopy(let commandURL):

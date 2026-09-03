@@ -184,7 +184,7 @@ private struct GeneralSettingsView: View {
     private func routeTestLink() {
         guard let url = URL(string: "https://example.com/?utm_source=potliji-setup") else { return }
         let request = RouteRequest(urls: [url], trigger: .manual)
-        Task { await environment.coordinator.route(request) }
+        Task { await environment.routingGateway.submit(request, policy: .explicit) }
     }
 
 }

@@ -39,11 +39,14 @@ ALLOWED_LINES = {
     "Scripts/clean-development-builds.sh": {
         '"$ROOT"/*/PowerTools.app|"$ROOT"/PowerTools.app) ;;',
         'find "$ROOT" -type d -name PowerTools.app -prune -print0',
+        '"$ROOT/build/PowerToolsSafariExtension.appex" \\',
+        '"$ROOT/build/PowerToolsShareExtension.appex"',
+        '"$ROOT/build/PowerToolsSafariExtension.appex"|"$ROOT/build/PowerToolsShareExtension.appex") ;;',
     },
     "ARCHITECTURE.md": {
         "At startup, migration runs before either persistence store is created. The supported files from `~/Library/Application Support/PowerTools/` are copied into the canonical directory through temporary files and verified byte-for-byte; the historical directory is never deleted. Existing canonical files always win, while missing canonical files may be filled from historical data. Unsupported or unreadable historical files remain untouched.",
         "Preferences previously scoped to `com.abhi.PowerTools` are copied key-by-key only when their canonical equivalents are absent. This covers onboarding state, picker position, the active Focus target, and the selected settings pane. Migrated `launchAtLogin` settings are reconciled after settings load. Default HTTP/HTTPS ownership is never migrated or seized; the user may need to select PotliJi once after the bundle-identifier change.",
-        "New integrations emit `potliji-link://` (or `potliji://` for product-level commands). The `powertools-link://` and `powertools://` schemes remain registered only as compatibility aliases and reach the same command parser.",
+        "New Link Router integrations emit `potliji-link://`. The product-level `potliji://` scheme reaches Link Router only for its recognized `open`, `clean`, `clean-and-copy`, `settings`, and `history` commands, leaving other command names available to future modules. The `powertools-link://` and `powertools://` schemes remain registered only as compatibility aliases and reach the same command parser.",
     },
     "BUILDING.md": {
         "On first launch, PotliJi copies supported settings and history from `~/Library/Application Support/PowerTools/` when the canonical files are missing. Copies are staged and byte-verified, historical data is never deleted, and an existing PotliJi file is never overwritten by historical data.",

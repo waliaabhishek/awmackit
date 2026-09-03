@@ -1,6 +1,5 @@
 import Combine
 import Foundation
-import LinkRouterCore
 
 struct SettingsLoadIssue: Identifiable, Sendable {
     let id = UUID()
@@ -37,6 +36,8 @@ private enum SettingsInitialLoadState {
 
 @MainActor
 final class SettingsStore: ObservableObject {
+    nonisolated static let maximumDocumentBytes = 16 * 1_024 * 1_024
+
     @Published var settings: PotliJiSettings {
         didSet { scheduleSave() }
     }
@@ -106,7 +107,7 @@ final class SettingsStore: ObservableObject {
     func importAllSettings(from url: URL) async throws {
         await loadIfNeeded()
         let imported = try await Task.detached(priority: .userInitiated) {
-            let data = try BoundedFileReader.read(from: url, maximumBytes: RuleTransfer.maximumDocumentBytes)
+            let data = try BoundedFileReader.read(from: url, maximumBytes: Self.maximumDocumentBytes)
             return try Self.decodeSettings(from: data)
         }.value
 
@@ -178,12 +179,12 @@ final class SettingsStore: ObservableObject {
 
     private nonisolated static func load(from url: URL) throws -> PotliJiSettings? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        let data = try BoundedFileReader.read(from: url, maximumBytes: RuleTransfer.maximumDocumentBytes)
+        let data = try BoundedFileReader.read(from: url, maximumBytes: maximumDocumentBytes)
         return try decodeSettings(from: data)
     }
 
     private nonisolated static func decodeSettings(from data: Data) throws -> PotliJiSettings {
-        guard data.count <= RuleTransfer.maximumDocumentBytes else {
+        guard data.count <= maximumDocumentBytes else {
             throw SettingsStoreError.settingsFileTooLarge(data.count)
         }
         let encoder = JSONEncoder()
@@ -202,99 +203,13 @@ final class SettingsStore: ObservableObject {
             throw SettingsStoreError.unsupportedSchema(decoded.schemaVersion)
         }
         var current = decoded
-        if decoded.schemaVersion < 2 {
-            let replacement = legacyAlternativeReplacement(in: current.linkRouter)
-            current.linkRouter.rules = replacingLegacyAlternativeTargets(
-                in: current.linkRouter.rules,
-                with: replacement
-            )
-            if current.linkRouter.primaryTarget.kind == .alternativeBrowser {
-                current.linkRouter.primaryTarget = replacement
-            }
-            if current.linkRouter.googleMeetTarget?.kind == .alternativeBrowser {
-                current.linkRouter.googleMeetTarget = replacement
-            }
-            if current.linkRouter.youtubeTarget?.kind == .alternativeBrowser {
-                current.linkRouter.youtubeTarget = replacement
-            }
-        }
-        if decoded.schemaVersion < 3 {
-            current.linkRouter.rules = migratingRulesToCurrentModel(current.linkRouter.rules)
-        }
-        if decoded.schemaVersion < 4 {
-            current.linkRouter = migratingUnsupportedSafariPrivateTargets(current.linkRouter)
-        }
+        current.linkRouter = LinkRouterSettingsCodec.migrate(
+            current.linkRouter,
+            from: decoded.schemaVersion
+        )
         current.schemaVersion = PotliJiSettings.currentSchemaVersion
-        try RuleTransfer().validate(current.linkRouter.rules)
+        try LinkRouterSettingsCodec.validate(current.linkRouter)
         return current
-    }
-
-    private nonisolated static func legacyAlternativeReplacement(
-        in settings: LinkRouterSettings
-    ) -> RouteTarget {
-        settings.alternativeTarget.kind == .alternativeBrowser
-            ? .prompt
-            : settings.alternativeTarget
-    }
-
-    private nonisolated static func replacingLegacyAlternativeTargets(
-        in rules: [LinkRule],
-        with replacement: RouteTarget
-    ) -> [LinkRule] {
-        rules.map { rule in
-            guard rule.target.kind == .alternativeBrowser else { return rule }
-            var migrated = rule
-            migrated.target = replacement
-            return migrated
-        }
-    }
-
-    nonisolated static func migratingRulesToCurrentModel(
-        _ rules: [LinkRule]
-    ) -> [LinkRule] {
-        rules.map { rule in
-            var migrated = rule
-            migrated.target = replacingUnsupportedSafariPrivateTarget(migrated.target)
-            if migrated.urlMatcherGroups == nil {
-                migrated.urlMatcherGroups =
-                    migrated.urlMatchers.isEmpty
-                    ? []
-                    : [URLMatcherGroup(mode: .all, matchers: migrated.urlMatchers)]
-            }
-            if migrated.editorKind == nil {
-                migrated.editorKind = .advanced
-            }
-            return migrated
-        }
-    }
-
-    private nonisolated static func migratingUnsupportedSafariPrivateTargets(
-        _ settings: LinkRouterSettings
-    ) -> LinkRouterSettings {
-        var migrated = settings
-        migrated.primaryTarget = replacingUnsupportedSafariPrivateTarget(migrated.primaryTarget)
-        migrated.alternativeTarget = replacingUnsupportedSafariPrivateTarget(migrated.alternativeTarget)
-        migrated.rules = migratingRulesToCurrentModel(migrated.rules)
-        migrated.browserPresentation.removeAll { $0.id == "app.com.apple.Safari.private" }
-
-        if let target = migrated.googleMeetTarget, isUnsupportedSafariPrivateTarget(target) {
-            migrated.googleMeetTarget = nil
-        }
-        if let target = migrated.youtubeTarget, isUnsupportedSafariPrivateTarget(target) {
-            migrated.youtubeTarget = nil
-            migrated.youtubeRoutingEnabled = false
-        }
-        return migrated
-    }
-
-    private nonisolated static func replacingUnsupportedSafariPrivateTarget(
-        _ target: RouteTarget
-    ) -> RouteTarget {
-        isUnsupportedSafariPrivateTarget(target) ? .prompt : target
-    }
-
-    private nonisolated static func isUnsupportedSafariPrivateTarget(_ target: RouteTarget) -> Bool {
-        target.bundleIdentifier == "com.apple.Safari" && target.openMode == .privateWindow
     }
 
     private nonisolated static func merge(defaults: Any, stored: Any) -> Any {
@@ -318,7 +233,7 @@ final class SettingsStore: ObservableObject {
 
 private actor SettingsPersistenceWriter {
     func write(_ settings: PotliJiSettings, to url: URL) throws {
-        try RuleTransfer().validate(settings.linkRouter.rules)
+        try LinkRouterSettingsCodec.validate(settings.linkRouter)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -327,7 +242,7 @@ private actor SettingsPersistenceWriter {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         let data = try encoder.encode(settings)
-        guard data.count <= RuleTransfer.maximumDocumentBytes else {
+        guard data.count <= SettingsStore.maximumDocumentBytes else {
             throw SettingsStoreError.settingsFileTooLarge(data.count)
         }
         try data.write(to: url, options: .atomic)

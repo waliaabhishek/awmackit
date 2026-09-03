@@ -21,6 +21,12 @@ final class LinkRouterEnvironment: ObservableObject {
         logger: routingLogger,
         promptController: promptController
     )
+    lazy var routingGateway = LinkRouterRoutingGateway(
+        settingsStore: settingsStore,
+        logger: routingLogger
+    ) { [unowned self] request, eventModifiers in
+        await coordinator.route(request, eventModifiers: eventModifiers)
+    }
     lazy var pasteboardMonitor = PasteboardMonitor(
         settingsStore: settingsStore,
         logger: routingLogger
@@ -53,12 +59,14 @@ final class LinkRouterEnvironment: ObservableObject {
         }
 
         reconcileLaunchAtLogin()
+        routingGateway.start()
         pasteboardMonitor.startIfNeeded()
         browserCatalog.refreshDetailsInBackground()
     }
 
     func stop() async {
         pasteboardMonitor.stop()
+        await routingGateway.stopAndDrain()
         try? await historyStore.flush()
     }
 

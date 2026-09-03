@@ -6,6 +6,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var statusMenuController = StatusMenuController(
         registry: environment.moduleRegistry
     )
+    private lazy var servicesProvider = AppServicesProvider(
+        registry: environment.moduleRegistry
+    )
+    private lazy var lifecycleCoordinator = ApplicationLifecycleCoordinator(
+        startOperation: { [weak self] in
+            guard let self else { return }
+            await self.environment.start()
+        },
+        stopOperation: { [weak self] in
+            guard let self else { return }
+            await self.environment.prepareForTermination()
+        }
+    )
     private var isFinishingTermination = false
     private var didFinishStarting = false
     private var pendingURLs: [URL] = []
@@ -13,41 +26,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         ApplicationActivationController.shared.start()
+        NSApp.servicesProvider = servicesProvider
+        NSUpdateDynamicServices()
 
-        Task { @MainActor in
-            await environment.start()
-            didFinishStarting = true
-
-            if !pendingURLs.isEmpty {
-                _ = environment.moduleRegistry.dispatchIncomingURLs(pendingURLs)
-                pendingURLs.removeAll()
-            }
-            for activity in pendingHandoffActivities {
-                _ = environment.moduleRegistry.dispatchHandoff(activity)
-            }
-            pendingHandoffActivities.removeAll()
-
-            if let provider = environment.moduleRegistry
-                .capabilities((any ServicesProviding).self)
-                .first
-            {
-                NSApp.servicesProvider = provider.servicesProvider
-                NSUpdateDynamicServices()
-            }
-
-            statusMenuController.start()
-            if environment.moduleRegistry
-                .capabilities((any StatusItemProviding).self)
-                .first?
-                .statusItemConfiguration
-                .isVisible() == false
-            {
-                statusMenuController.temporarilyReveal()
-            }
-
-            for provider in environment.moduleRegistry.capabilities((any OnboardingProviding).self) {
-                provider.presentOnboardingIfNeeded()
-            }
+        lifecycleCoordinator.beginStartup { [weak self] in
+            self?.finishStartup()
         }
     }
 
@@ -83,12 +66,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !isFinishingTermination else { return .terminateNow }
+        guard !isFinishingTermination else { return .terminateLater }
         isFinishingTermination = true
         Task { @MainActor in
-            await environment.prepareForTermination()
+            await lifecycleCoordinator.prepareForTermination()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+
+    private func finishStartup() {
+        didFinishStarting = true
+
+        if !pendingURLs.isEmpty {
+            _ = environment.moduleRegistry.dispatchIncomingURLs(pendingURLs)
+            pendingURLs.removeAll()
+        }
+        for activity in pendingHandoffActivities {
+            _ = environment.moduleRegistry.dispatchHandoff(activity)
+        }
+        pendingHandoffActivities.removeAll()
+
+        statusMenuController.start()
+        if environment.moduleRegistry
+            .capabilities((any StatusItemProviding).self)
+            .first?
+            .statusItemConfiguration
+            .isVisible() == false
+        {
+            statusMenuController.temporarilyReveal()
+        }
+
+        for provider in environment.moduleRegistry.capabilities((any OnboardingProviding).self) {
+            provider.presentOnboardingIfNeeded()
+        }
     }
 }

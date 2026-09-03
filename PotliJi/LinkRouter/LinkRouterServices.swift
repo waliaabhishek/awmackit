@@ -49,7 +49,7 @@ final class LinkRouterServices: NSObject {
             forcePrompt: forcePrompt || modifiers.contains(.option),
             openInBackground: modifiers.contains(.shift)
         )
-        Task { await environment.coordinator.route(request) }
+        Task { await environment.routingGateway.submit(request, policy: .explicit) }
     }
 
     static func extractURLs(from text: String) -> [URL] {
